@@ -564,6 +564,7 @@ export class TelegramService {
     }
 
     private lastScheduledRun = new Map<number, string>();
+    private processedRecipients = new Set<string>(); // accountId-recipientId to prevent duplicates in same run
 
     private async processAccount(accountId: number, client: TelegramClient) {
         try {
@@ -591,6 +592,12 @@ export class TelegramService {
                         return;
                     }
                     this.lastScheduledRun.set(accountId, runKey);
+                    // Clear processed recipients for new run
+                    for (const key of this.processedRecipients) {
+                        if (key.startsWith(`${accountId}-`)) {
+                            this.processedRecipients.delete(key);
+                        }
+                    }
                     await storage.updateAccount(accountId, { status: "running" });
                     await storage.addLog(accountId, "info", `Scheduled run started at ${kyivTimeMinute}`);
                 } else {
@@ -634,6 +641,8 @@ export class TelegramService {
                     if (account.status !== "waiting for schedule") {
                         await storage.addLog(accountId, "info", "All messages sent. Waiting for next schedule.");
                         await storage.updateAccount(accountId, { status: "waiting for schedule" });
+                        // Reset all recipients to pending for next schedule
+                        await storage.resetRecipients(accountId);
                     }
                     return;
                 }

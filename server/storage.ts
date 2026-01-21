@@ -28,6 +28,7 @@ export interface IStorage {
   addRecipients(accountId: number, identifiers: string[]): Promise<void>;
   updateRecipientStatus(id: number, status: string, error?: string): Promise<void>;
   getNextPendingRecipient(accountId: number): Promise<Recipient | undefined>;
+  resetRecipients(accountId: number): Promise<void>;
   clearRecipients(accountId: number): Promise<void>;
 
   // Logs
@@ -116,8 +117,15 @@ export class DatabaseStorage implements IStorage {
     const [recipient] = await db.select()
       .from(recipients)
       .where(sql`${recipients.accountId} = ${accountId} AND ${recipients.status} = 'pending'`)
+      .orderBy(recipients.id)
       .limit(1);
     return recipient;
+  }
+  
+  async resetRecipients(accountId: number): Promise<void> {
+      await db.update(recipients)
+        .set({ status: 'pending', errorMessage: null, sentAt: null })
+        .where(eq(recipients.accountId, accountId));
   }
   
   async clearRecipients(accountId: number): Promise<void> {
