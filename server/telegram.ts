@@ -565,6 +565,27 @@ export class TelegramService {
                 return;
             }
 
+            // Check scheduled trigger
+            if (account.scheduleType !== 'manual' && account.status === "waiting for schedule") {
+                const now = new Date();
+                const kyivNow = toZonedTime(now, KYIV_TIMEZONE);
+                const kyivTimeMinute = `${String(kyivNow.getHours()).padStart(2, '0')}:${String(kyivNow.getMinutes()).padStart(2, '0')}`;
+                const kyivDate = `${kyivNow.getFullYear()}-${kyivNow.getMonth() + 1}-${kyivNow.getDate()}`;
+                const runKey = `${kyivDate} ${kyivTimeMinute}`;
+
+                if (account.scheduleTime === kyivTimeMinute) {
+                    // Check if we already triggered this minute
+                    if (this.lastScheduledRun.get(accountId) === runKey) {
+                        return;
+                    }
+                    this.lastScheduledRun.set(accountId, runKey);
+                    await storage.updateAccount(accountId, { status: "running" });
+                    await storage.addLog(accountId, "info", `Scheduled run started at ${kyivTimeMinute}`);
+                } else {
+                    return; // Still waiting for the right time
+                }
+            }
+
             // Check if we're in flood wait
             const floodEnd = floodWaitUntil.get(accountId);
             if (floodEnd && Date.now() < floodEnd) {
