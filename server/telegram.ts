@@ -548,6 +548,8 @@ export class TelegramService {
         }, 5000);
     }
 
+    private lastScheduledRun = new Map<number, string>();
+
     private async processAccount(accountId: number, client: TelegramClient) {
         try {
             const account = await storage.getAccount(accountId);
@@ -585,6 +587,12 @@ export class TelegramService {
             if (!recipient) {
                 if (account.status !== "idle") {
                     await storage.updateAccount(accountId, { status: "idle" });
+                }
+                
+                // For scheduled accounts, if everything is sent, stop and wait for next schedule
+                if (account.scheduleType !== 'manual') {
+                    await storage.addLog(accountId, "info", "All messages sent for this session. Stopping account.");
+                    this.stopAccount(accountId);
                 }
                 return;
             }
@@ -688,7 +696,7 @@ export class TelegramService {
             } catch (e) {
                 console.error("Scheduler error:", e);
             }
-        }, 60000); // Check every minute
+        }, 15000); // Check every 15 seconds for more precision
         
         // Initial check
         this.checkSchedules();
@@ -698,7 +706,12 @@ export class TelegramService {
         const accounts = await storage.getAccounts();
         const now = new Date();
         const kyivNow = toZonedTime(now, KYIV_TIMEZONE);
-        const kyivTime = `${String(kyivNow.getHours()).padStart(2, '0')}:${String(kyivNow.getMinutes()).padStart(2, '0')}`;
+        
+        // Use full date string for deduplication to prevent re-runs within the same minute
+        const kyivTimeMinute = `${String(kyivNow.getHours()).padStart(2, '0')}:${String(kyivNow.getMinutes()).padStart(2, '0')}`;
+        const kyivDate = `${kyivNow.getFullYear()}-${kyivNow.getMonth() + 1}-${kyivNow.getDate()}`;
+        const runKey = `${kyivDate} ${kyivTimeMinute}`;
+
         const dayMap: Record<number, string> = { 0: 'sun', 1: 'mon', 2: 'tue', 3: 'wed', 4: 'thu', 5: 'fri', 6: 'sat' };
         const kyivDay = dayMap[kyivNow.getDay()];
 
@@ -706,15 +719,19 @@ export class TelegramService {
             if (account.isRunning) continue; // Already running
             if (account.scheduleType === 'manual') continue;
             if (!account.scheduleTime) continue;
+            
+            // Skip if already started this minute
+            if (this.lastScheduledRun.get(account.id) === runKey) continue;
 
             const shouldStart = 
-                (account.scheduleType === 'daily' && account.scheduleTime === kyivTime) ||
+                (account.scheduleType === 'daily' && account.scheduleTime === kyivTimeMinute) ||
                 (account.scheduleType === 'weekly' && 
-                 account.scheduleTime === kyivTime && 
+                 account.scheduleTime === kyivTimeMinute && 
                  account.scheduleDays?.includes(kyivDay));
 
             if (shouldStart) {
-                await storage.addLog(account.id, "info", `Scheduled start (${KYIV_TIMEZONE})`);
+                this.lastScheduledRun.set(account.id, runKey);
+                await storage.addLog(account.id, "info", `Scheduled start at ${kyivTimeMinute} (${KYIV_TIMEZONE})`);
                 this.startAccount(account);
             }
         }
