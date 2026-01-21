@@ -545,6 +545,8 @@ export class TelegramService {
             await client.disconnect();
             activeClients.delete(accountId);
         }
+        // Clear the last run memory when stopping, so it can run again if restarted later same minute
+        this.lastScheduledRun.delete(accountId);
         await storage.updateAccount(accountId, { isRunning: false, status: "idle" });
         await storage.addLog(accountId, "info", "Account stopped");
     }
@@ -686,7 +688,11 @@ export class TelegramService {
                 await client.sendMessage(targetEntity, { message: messageText });
                 
                 await storage.updateRecipientStatus(recipient.id, 'sent');
-                await storage.addLog(accountId, "info", `Sent to ${recipient.identifier}`);
+                // Hide phone number in logs for privacy
+                const displayId = recipient.identifier.startsWith('+') 
+                    ? `user ***${recipient.identifier.slice(-4)}`
+                    : recipient.identifier;
+                await storage.addLog(accountId, "info", `Sent to ${displayId}`);
                 
                 // Update counters and schedule next send with randomized delay
                 incrementDailyCount(accountId);
