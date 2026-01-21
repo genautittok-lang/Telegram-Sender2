@@ -641,8 +641,6 @@ export class TelegramService {
                     if (account.status !== "waiting for schedule") {
                         await storage.addLog(accountId, "info", "All messages sent. Waiting for next schedule.");
                         await storage.updateAccount(accountId, { status: "waiting for schedule" });
-                        // Reset all recipients to pending for next schedule
-                        await storage.resetRecipients(accountId);
                     }
                     return;
                 }
@@ -697,6 +695,9 @@ export class TelegramService {
                 await client.sendMessage(targetEntity, { message: messageText });
                 
                 await storage.updateRecipientStatus(recipient.id, 'sent');
+                // Delete the recipient after successful send to clear them from "Recipients" list
+                await storage.deleteRecipient(recipient.id);
+                
                 // Hide phone number in logs for privacy
                 const displayId = recipient.identifier.startsWith('+') 
                     ? `user ***${recipient.identifier.slice(-4)}`

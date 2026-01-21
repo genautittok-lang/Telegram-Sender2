@@ -27,6 +27,7 @@ export interface IStorage {
   getRecipients(accountId: number): Promise<Recipient[]>;
   addRecipients(accountId: number, identifiers: string[]): Promise<void>;
   updateRecipientStatus(id: number, status: string, error?: string): Promise<void>;
+  deleteRecipient(id: number): Promise<void>;
   getNextPendingRecipient(accountId: number): Promise<Recipient | undefined>;
   resetRecipients(accountId: number): Promise<void>;
   clearRecipients(accountId: number): Promise<void>;
@@ -111,6 +112,10 @@ export class DatabaseStorage implements IStorage {
     await db.update(recipients)
       .set({ status, errorMessage: error, sentAt: status === 'sent' ? new Date() : null })
       .where(eq(recipients.id, id));
+  }
+
+  async deleteRecipient(id: number): Promise<void> {
+      await db.delete(recipients).where(eq(recipients.id, id));
   }
 
   async getNextPendingRecipient(accountId: number): Promise<Recipient | undefined> {
