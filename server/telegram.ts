@@ -465,14 +465,20 @@ export class TelegramService {
             
             await client.connect();
             activeClients.set(account.id, client);
-            lastSentTime.set(account.id, Date.now()); // Reset timer
+            
+            // Do NOT set lastSentTime to now, as it might trigger immediate sending
+            // lastSentTime.set(account.id, Date.now()); 
             
             await storage.updateAccount(account.id, { isRunning: true });
 
             if (account.scheduleType !== 'manual' && account.scheduleTime) {
+                // If it's a scheduled account, we should definitely NOT send immediately
+                // Ensure status is "waiting for schedule"
                 await storage.updateAccount(account.id, { status: "waiting for schedule" });
                 await storage.addLog(account.id, "info", `Account started and waiting for schedule: ${account.scheduleTime} (${KYIV_TIMEZONE})`);
             } else {
+                // For manual, we can set the timer to allow sending
+                lastSentTime.set(account.id, Date.now());
                 await storage.updateAccount(account.id, { status: "running" });
                 await storage.addLog(account.id, "info", "Account started manually");
             }
@@ -569,8 +575,12 @@ export class TelegramService {
             if (account.scheduleType !== 'manual' && account.status === "waiting for schedule") {
                 const now = new Date();
                 const kyivNow = toZonedTime(now, KYIV_TIMEZONE);
-                const kyivTimeMinute = `${String(kyivNow.getHours()).padStart(2, '0')}:${String(kyivNow.getMinutes()).padStart(2, '0')}`;
-                const kyivDate = `${kyivNow.getFullYear()}-${kyivNow.getMonth() + 1}-${kyivNow.getDate()}`;
+                const kyivHours = kyivNow.getHours();
+                const kyivMinutes = kyivNow.getMinutes();
+                const kyivTimeMinute = `${String(kyivHours).padStart(2, '0')}:${String(kyivMinutes).padStart(2, '0')}`;
+                
+                // Use a more robust date string for the run key to handle day transitions
+                const kyivDate = `${kyivNow.getFullYear()}-${String(kyivNow.getMonth() + 1).padStart(2, '0')}-${String(kyivNow.getDate()).padStart(2, '0')}`;
                 const runKey = `${kyivDate} ${kyivTimeMinute}`;
 
                 if (account.scheduleTime === kyivTimeMinute) {
