@@ -467,8 +467,15 @@ export class TelegramService {
             activeClients.set(account.id, client);
             lastSentTime.set(account.id, Date.now()); // Reset timer
             
-            await storage.updateAccount(account.id, { isRunning: true, status: "running" });
-            await storage.addLog(account.id, "info", "Account started");
+            await storage.updateAccount(account.id, { isRunning: true });
+
+            if (account.scheduleType !== 'manual' && account.scheduleTime) {
+                await storage.updateAccount(account.id, { status: "waiting for schedule" });
+                await storage.addLog(account.id, "info", `Account started and waiting for schedule: ${account.scheduleTime} (${KYIV_TIMEZONE})`);
+            } else {
+                await storage.updateAccount(account.id, { status: "running" });
+                await storage.addLog(account.id, "info", "Account started manually");
+            }
         } catch (err: any) {
             await storage.updateAccount(account.id, { isRunning: false, status: "error", lastError: err.message });
             await storage.addLog(account.id, "error", `Failed to start: ${err.message}`);
@@ -585,13 +592,22 @@ export class TelegramService {
             // Get pending recipient
             const recipient = await storage.getNextPendingRecipient(accountId);
             if (!recipient) {
-                if (account.status !== "idle") {
-                    await storage.updateAccount(accountId, { status: "idle" });
+                if (account.status !== "idle" && account.status !== "waiting for schedule") {
+                    await storage.updateAccount(accountId, { status: "waiting for schedule" });
                 }
                 
-                // For scheduled accounts, if everything is sent, stop and wait for next schedule
-                if (account.scheduleType !== 'manual') {
-                    await storage.addLog(accountId, "info", "All messages sent for this session. Stopping account.");
+                // For scheduled accounts, we stay "running" but transition back to "waiting for schedule"
+                if (account.scheduleType !== 'manual' && account.isRunning) {
+                    if (account.status !== "waiting for schedule") {
+                        await storage.addLog(accountId, "info", "All messages sent. Waiting for next schedule.");
+                        await storage.updateAccount(accountId, { status: "waiting for schedule" });
+                    }
+                    return;
+                }
+                
+                // If manual and done, stop
+                if (account.scheduleType === 'manual') {
+                    await storage.addLog(accountId, "info", "All messages sent. Stopping account.");
                     this.stopAccount(accountId);
                 }
                 return;
