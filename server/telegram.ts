@@ -475,12 +475,12 @@ export class TelegramService {
                 // If it's a scheduled account, we should definitely NOT send immediately
                 // Ensure status is "waiting for schedule"
                 await storage.updateAccount(account.id, { status: "waiting for schedule" });
-                await storage.addLog(account.id, "info", `Account started and waiting for schedule: ${account.scheduleTime} (${KYIV_TIMEZONE})`);
+                // Clean log: only important info
+                await storage.addLog(account.id, "info", `Waiting for schedule: ${account.scheduleTime} (Kyiv)`);
             } else {
                 // For manual, we can set the timer to allow sending
                 lastSentTime.set(account.id, Date.now());
                 await storage.updateAccount(account.id, { status: "running" });
-                await storage.addLog(account.id, "info", "Account started manually");
             }
         } catch (err: any) {
             await storage.updateAccount(account.id, { isRunning: false, status: "error", lastError: err.message });
